@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
-from peripheral_battery.hid_utils import device_label, find_interfaces, open_path
-from peripheral_battery.models import DeviceKind, DeviceStatus
+from peripheral_battery.hid_utils import Cancelled, device_label, find_interfaces, open_path, wait
+from peripheral_battery.models import DeviceStatus
 from peripheral_battery.providers.base import BatteryProvider
 
 log = logging.getLogger(__name__)
@@ -51,6 +50,9 @@ class AttackSharkR6Provider(BatteryProvider):
 
     VID = 0x373E
     VIDS = (0x373E,)
+    KEY = "attack_shark_r6"
+    NAME = "ATTACK SHARK R6 SUPERLIGHT"
+    SHORT_NAME = "R6"
     WIRED_PID = 0x0021
     WIRELESS_PID = 0x0022
     PIDS = {WIRED_PID, WIRELESS_PID}
@@ -62,13 +64,7 @@ class AttackSharkR6Provider(BatteryProvider):
         self._order: str | None = None
 
     def read(self, inventory: list[dict[str, Any]]) -> DeviceStatus:
-        status = DeviceStatus(
-            key="attack_shark_r6",
-            name="ATTACK SHARK R6 SUPERLIGHT",
-            short_name="R6",
-            kind=DeviceKind.MOUSE,
-            source="R6 feature report",
-        )
+        status = self.new_status("R6 feature report")
 
         candidates = find_interfaces(inventory, self.VID, self.PIDS, min_usage_page=0xFF00)
 
@@ -100,6 +96,8 @@ class AttackSharkR6Provider(BatteryProvider):
                     f"IF {info.get('interface_number')} UP {int(info.get('usage_page') or 0):04X}"
                 )
                 return status
+            except Cancelled:
+                raise
             except Exception as exc:
                 errors.append(str(exc))
                 log.info("R6 candidate failed %r: %s", info.get("path"), exc)
@@ -134,7 +132,7 @@ class AttackSharkR6Provider(BatteryProvider):
         sent = dev.send_feature_report(bytes([self.REPORT_ID]) + bytes(buf))
         if sent <= 0:
             raise RuntimeError("R6 feature write failed")
-        time.sleep(0.05)
+        wait(0.05)
         last: list[int] = []
         for _ in range(4):
             last = list(dev.get_feature_report(self.REPORT_ID, 65))
@@ -142,7 +140,7 @@ class AttackSharkR6Provider(BatteryProvider):
                 log.debug("R6 raw response: %s", " ".join(f"{b:02X}" for b in last[:24]))
             if self._valid_marker(last):
                 return last
-            time.sleep(0.05)
+            wait(0.05)
         raise RuntimeError("R6 response marker 0xA1 not received")
 
     def _query(self, path: Any) -> tuple[int, bool]:

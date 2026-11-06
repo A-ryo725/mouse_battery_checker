@@ -49,13 +49,8 @@ class TaskbarBatteryBar(QWidget):
         self.layout.setContentsMargins(4, 2, 4, 2)
         self.layout.setSpacing(2)
         self.setFixedHeight(38)
-        self.setStyleSheet("""
-            QWidget#bar {
-                background: rgba(28, 28, 28, 220);
-                border: 1px solid rgba(255,255,255,18);
-                border-radius: 7px;
-            }
-        """)
+        # No stylesheet background: paintEvent() deliberately draws a nearly
+        # transparent fill so the bar blends into the taskbar.
 
         # One persistent menu. Windows 11 can intermittently lose the native
         # context-menu event for taskbar overlays, so AppController can also call

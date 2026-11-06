@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,7 +24,7 @@ class DeviceRow(QWidget):
         root.setSpacing(5)
 
         top = QHBoxLayout()
-        self.icon = QLabel("●")
+        self.icon = QLabel("◉")
         self.icon.setFixedWidth(24)
         self.name = QLabel()
         self.name.setObjectName("deviceName")
@@ -56,7 +55,6 @@ class DeviceRow(QWidget):
 
     def update_status(self, status: DeviceStatus) -> None:
         self.status = status
-        self.icon.setText("◉")
         self.name.setText(status.name)
         self.percent.setText(status.percent_text)
         self.progress.setValue(status.percent if status.percent is not None else 0)
@@ -183,10 +181,3 @@ class BatteryPopup(QFrame):
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self.popup_hidden.emit()
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape:
-            self.hide()
-            event.accept()
-            return
-        super().keyPressEvent(event)

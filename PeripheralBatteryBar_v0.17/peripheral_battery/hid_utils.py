@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Iterable
 
 log = logging.getLogger(__name__)
@@ -9,6 +10,24 @@ try:
     import hid  # hidapi package
 except Exception:  # pragma: no cover - startup diagnostics handles this
     hid = None
+
+# Set when the app is shutting down so slow HID retry loops stop early.
+cancel_event = threading.Event()
+
+
+class Cancelled(RuntimeError):
+    """Raised inside a provider when a shutdown was requested."""
+
+
+def check_cancelled() -> None:
+    if cancel_event.is_set():
+        raise Cancelled("cancelled")
+
+
+def wait(seconds: float) -> None:
+    """time.sleep() that returns early and raises when shutdown is requested."""
+    if cancel_event.wait(seconds):
+        raise Cancelled("cancelled")
 
 
 def enumerate_hid() -> list[dict[str, Any]]:

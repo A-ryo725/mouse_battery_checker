@@ -14,6 +14,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon, QWidge
 
 from peripheral_battery import autostart
 from peripheral_battery.battery_manager import BatteryManager
+from peripheral_battery.hid_utils import Cancelled
+from peripheral_battery.hid_utils import cancel_event as hid_cancel_event
 from peripheral_battery.logging_utils import setup_logging
 from peripheral_battery.models import DeviceKind, DeviceStatus
 from peripheral_battery.settings import Settings, save_settings
@@ -49,6 +51,8 @@ class BatteryThread(QThread):
 
     def stop(self) -> None:
         self._running = False
+        # Abort in-flight HID retries so shutdown does not wait for timeouts.
+        hid_cancel_event.set()
         self._wake.set()
 
     @staticmethod
@@ -67,6 +71,8 @@ class BatteryThread(QThread):
                     self._failures = 0
                 else:
                     self._failures += 1
+            except Cancelled:
+                break
             except Exception:
                 log.exception("Battery refresh failed")
                 self._failures += 1
@@ -546,6 +552,16 @@ class AppController:
         self.bar.hide()
         self.tray.set_visible(False)
         self.worker.stop()
-        self.worker.wait(4000)
-        self.native_events.wait(1500)
+        worker_done = self.worker.wait(4000)
+        events_done = self.native_events.wait(1500)
+        if not (worker_done and events_done):
+            # Destroying a running QThread aborts the process with a fatal
+            # error. A HID call blocked inside the driver cannot be
+            # interrupted, so exit directly instead of crashing.
+            log.warning(
+                "Background thread did not stop (battery=%s, events=%s); forcing exit",
+                worker_done, events_done,
+            )
+            logging.shutdown()
+            os._exit(0)
         self.app.quit()

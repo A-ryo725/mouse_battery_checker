@@ -4,8 +4,15 @@ import logging
 import time
 from typing import Any
 
-from peripheral_battery.hid_utils import device_label, find_interfaces, open_path
-from peripheral_battery.models import DeviceKind, DeviceStatus
+from peripheral_battery.hid_utils import (
+    Cancelled,
+    check_cancelled,
+    device_label,
+    find_interfaces,
+    open_path,
+    wait,
+)
+from peripheral_battery.models import DeviceStatus
 from peripheral_battery.providers.base import BatteryProvider
 
 log = logging.getLogger(__name__)
@@ -14,6 +21,10 @@ log = logging.getLogger(__name__)
 class RazerBasiliskV3ProProvider(BatteryProvider):
     VID = 0x1532
     VIDS = (0x1532,)
+    KEY = "razer_basilisk_v3_pro"
+    NAME = "Razer Basilisk V3 Pro"
+    SHORT_NAME = "Razer"
+    WIRED_PIDS = {0x00AA, 0x00CC, 0x00D6}
     DIRECT_PIDS = {0x00AA, 0x00AB, 0x00CC, 0x00CD, 0x00D6, 0x00D7}
     DOCK_PID = 0x00A4
     TX_MOUSE = 0x1F
@@ -21,13 +32,7 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
     REPORT_LEN = 90
 
     def read(self, inventory: list[dict[str, Any]]) -> DeviceStatus:
-        status = DeviceStatus(
-            key="razer_basilisk_v3_pro",
-            name="Razer Basilisk V3 Pro",
-            short_name="Razer",
-            kind=DeviceKind.MOUSE,
-            source="Razer HID feature report",
-        )
+        status = self.new_status("Razer HID feature report")
 
         dock = find_interfaces(
             inventory, self.VID, [self.DOCK_PID], interface=0, usage_page=0x0001, usage=0x0002
@@ -39,11 +44,12 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
         errors: list[str] = []
 
         # v0.15: prefer the physical USB mouse while it is charging.
-        wired_direct = [d for d in direct if int(d.get("product_id") or 0) in (0x00AA, 0x00CC, 0x00D6)]
+        # A USB-connected mouse is always charging, so the charging state is
+        # not queried separately.
+        wired_direct = [d for d in direct if int(d.get("product_id") or 0) in self.WIRED_PIDS]
         for info in wired_direct:
             try:
                 level = self._exchange(info["path"], self.TX_MOUSE, 0x07, 0x80, 0x02)
-                charging = self._exchange(info["path"], self.TX_MOUSE, 0x07, 0x84, 0x02)
                 pid = int(info.get("product_id") or 0)
                 status.connected = True
                 status.percent = self._percent(level[9])
@@ -51,6 +57,8 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
                 status.source = "Razer wired USB"
                 status.detail = f"USB wired / charging / {device_label(info) or 'Basilisk V3 Pro'} / VID 1532:{pid:04X}"
                 return status
+            except Cancelled:
+                raise
             except Exception as exc:
                 errors.append(str(exc))
                 log.info("Razer wired query failed on %r: %s", info.get("path"), exc)
@@ -69,11 +77,14 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
                 pid_text = f" / paired PID {paired_pid:04X}" if paired_pid is not None else ""
                 status.detail = f"2.4GHz / Razer Mouse Dock Pro / VID 1532:00A4{pid_text}"
                 return status
+            except Cancelled:
+                raise
             except Exception as exc:
                 errors.append(str(exc))
                 log.warning("Razer dock query failed on %r: %s", info.get("path"), exc)
 
-        for info in direct:
+        # Wired interfaces were already tried above; don't repeat their timeouts.
+        for info in (d for d in direct if d not in wired_direct):
             try:
                 level = self._exchange(info["path"], self.TX_MOUSE, 0x07, 0x80, 0x02)
                 charging = self._exchange(info["path"], self.TX_MOUSE, 0x07, 0x84, 0x02)
@@ -86,6 +97,8 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
                     f"VID 1532:{int(info.get('product_id') or 0):04X}"
                 )
                 return status
+            except Cancelled:
+                raise
             except Exception as exc:
                 errors.append(str(exc))
                 log.warning("Razer direct query failed on %r: %s", info.get("path"), exc)
@@ -111,6 +124,8 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
                 level = self._exchange(path, self.TX_DOCK, 0x07, 0x80, 0x02)
                 charging = self._exchange(path, self.TX_DOCK, 0x07, 0x84, 0x02)
                 return self._percent(level[9]), int(charging[9]) != 0, paired_pid
+        except Cancelled:
+            raise
         except Exception as exc:
             classic_error = exc
             log.info("Razer classic dock route failed: %s", exc)
@@ -176,6 +191,7 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
             # A few full retries handle a just-waking wireless mouse without
             # repeatedly hammering the device inside a single transaction.
             for _ in range(5):
+                check_cancelled()
                 sent = dev.send_feature_report(bytes([0x00]) + bytes(req))
                 if sent <= 0:
                     last = "send_feature_report failed"
@@ -183,7 +199,7 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
 
                 deadline = time.monotonic() + 0.35
                 while time.monotonic() < deadline:
-                    time.sleep(0.012)
+                    wait(0.012)
                     resp = self._normalize_feature_response(list(dev.get_feature_report(0x00, 91)))
                     if len(resp) < 90:
                         last = "short response"
@@ -201,7 +217,7 @@ class RazerBasiliskV3ProProvider(BatteryProvider):
                         continue
                     last = f"device status 0x{code:02X}"
                     break
-                time.sleep(0.01)
+                wait(0.01)
             raise RuntimeError(last)
         finally:
             try:

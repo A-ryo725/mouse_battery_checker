@@ -115,6 +115,103 @@ class StaleTests(unittest.TestCase):
             bm.enumerate_hid = orig
 
 
+class FailingProvider(BatteryProvider):
+    VIDS = (1,)
+    KEY = "fake"
+    NAME = "Fake"
+    SHORT_NAME = "F"
+
+    def __init__(self):
+        self.fail = False
+
+    def read(self, inventory):
+        if self.fail:
+            raise OSError("boom")
+        return DeviceStatus("fake", "Fake", "F", DeviceKind.MOUSE, 70, True)
+
+
+class ProviderErrorTests(unittest.TestCase):
+    def setUp(self):
+        import peripheral_battery.battery_manager as bm
+        self.bm = bm
+        self.orig = bm.enumerate_hid
+        bm.enumerate_hid = lambda: []
+
+    def tearDown(self):
+        self.bm.enumerate_hid = self.orig
+
+    def test_exception_keeps_last_value_under_same_key(self):
+        prov = FailingProvider()
+        mgr = BatteryManager(providers=[prov])
+        mgr._inventory_logged = True
+        self.assertEqual(mgr.refresh()[0].percent, 70)
+        prov.fail = True
+        status = mgr.refresh()[0]
+        self.assertEqual((status.key, status.percent, status.stale), ("fake", 70, True))
+        self.assertIn("boom", status.detail)
+
+    def test_real_providers_have_keys(self):
+        from peripheral_battery.providers import default_providers
+        keys = [p.KEY for p in default_providers()]
+        self.assertTrue(all(keys))
+        self.assertEqual(len(keys), len(set(keys)))
+
+    def test_cancel_stops_refresh(self):
+        from peripheral_battery import hid_utils
+        mgr = BatteryManager(providers=[FailingProvider()])
+        mgr._inventory_logged = True
+        hid_utils.cancel_event.set()
+        try:
+            with self.assertRaises(hid_utils.Cancelled):
+                mgr.refresh()
+            with self.assertRaises(hid_utils.Cancelled):
+                hid_utils.wait(5)  # returns immediately instead of sleeping
+        finally:
+            hid_utils.cancel_event.clear()
+
+
+class RazerReadTests(unittest.TestCase):
+    def test_failed_wired_interface_is_not_retried_as_direct(self):
+        calls = []
+
+        class R(Razer):
+            def _exchange(self, path, *args):
+                calls.append(path)
+                raise RuntimeError("no answer")
+
+        inv = [
+            {"vendor_id": 0x1532, "product_id": 0x00AA, "interface_number": 0,
+             "usage_page": 1, "usage": 2, "path": b"wired"},
+            {"vendor_id": 0x1532, "product_id": 0x00AB, "interface_number": 0,
+             "usage_page": 1, "usage": 2, "path": b"wireless"},
+        ]
+        status = R().read(inv)
+        self.assertEqual(calls, [b"wired", b"wireless"])
+        self.assertEqual(status.key, "razer_basilisk_v3_pro")
+        self.assertIsNone(status.percent)
+
+    def test_wired_reads_level_only(self):
+        calls = []
+
+        class R(Razer):
+            def _exchange(self, path, tx, cls, cmd, size):
+                calls.append(cmd)
+                resp = [0] * 90
+                resp[9] = 255
+                return resp
+
+        inv = [{"vendor_id": 0x1532, "product_id": 0x00AA, "interface_number": 0,
+                "usage_page": 1, "usage": 2, "path": b"wired"}]
+        status = R().read(inv)
+        self.assertEqual(calls, [0x80])
+        self.assertEqual((status.percent, status.charging), (100, True))
+
+
+class R6ParseExtraTests(unittest.TestCase):
+    def test_both_bytes_plausible_percent_prefers_first(self):
+        self.assertEqual(parse_battery_bytes(50, 60), (50, True, None))
+
+
 class SettingsTests(unittest.TestCase):
     def test_roundtrip_and_validation(self):
         with tempfile.TemporaryDirectory() as d:

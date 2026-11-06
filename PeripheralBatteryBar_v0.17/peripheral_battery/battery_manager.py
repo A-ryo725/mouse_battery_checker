@@ -5,7 +5,7 @@ import logging
 import time
 from typing import Any
 
-from peripheral_battery.hid_utils import enumerate_hid, log_inventory
+from peripheral_battery.hid_utils import Cancelled, check_cancelled, enumerate_hid, log_inventory
 from peripheral_battery.models import DeviceKind, DeviceStatus
 from peripheral_battery.providers import default_providers
 from peripheral_battery.providers.base import BatteryProvider
@@ -37,14 +37,16 @@ class BatteryManager:
 
         result: list[DeviceStatus] = []
         for provider in self.providers:
+            check_cancelled()
             try:
                 status = provider.read(inventory)
+            except Cancelled:
+                raise
             except Exception as exc:
                 log.exception("Provider %s failed", provider.__class__.__name__)
-                name = provider.__class__.__name__
-                status = DeviceStatus(
-                    name, name, "ERR", DeviceKind.MOUSE, None, False, False, "error", str(exc)
-                )
+                # Use the provider's own key so the last good value is kept.
+                status = provider.new_status("error")
+                status.detail = str(exc)
             result.append(self._apply_stale(status))
         return result
 

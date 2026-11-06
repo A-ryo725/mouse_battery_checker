@@ -30,6 +30,7 @@ class WindowsEventMonitor(QThread):
         # The low-level mouse hook is installed only while it is wanted (popup
         # or menu open) unless the user opted into the always-on behaviour.
         self._want_mouse = False
+        self._stop_requested = False
         self._thread_id = 0
         self._mouse_hook = None
         self._win_hooks: list[int] = []
@@ -51,6 +52,7 @@ class WindowsEventMonitor(QThread):
     def stop(self) -> None:
         if sys.platform != "win32":
             return
+        self._stop_requested = True
         thread_id = int(self._thread_id or 0)
         if thread_id:
             try:
@@ -142,7 +144,21 @@ class WindowsEventMonitor(QThread):
         kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
         kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
+        user32.PeekMessageW.argtypes = [
+            ctypes.POINTER(MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT
+        ]
+        user32.PeekMessageW.restype = wintypes.BOOL
+
+        # Create this thread's message queue BEFORE publishing the thread id;
+        # PostThreadMessageW to a thread without a queue silently fails.
+        PM_NOREMOVE = 0x0000
+        user32.PeekMessageW(ctypes.byref(MSG()), None, 0, 0, PM_NOREMOVE)
         self._thread_id = int(kernel32.GetCurrentThreadId())
+        if self._stop_requested:
+            # stop() was called before the queue existed.
+            self._thread_id = 0
+            self.monitor_ready.emit(False)
+            return
 
         def mouse_proc(n_code: int, w_param: int, l_param: int) -> int:
             if n_code >= 0:
