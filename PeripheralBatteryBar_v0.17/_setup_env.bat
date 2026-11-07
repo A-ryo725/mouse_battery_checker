@@ -21,8 +21,12 @@ if not defined PYEXE (
 )
 if not defined PYEXE goto nopy
 
+rem Rebuild only when the venv's Python itself is broken (e.g. copied from
+rem another PC). Missing packages - such as PyInstaller the first time
+rem build_exe.bat runs - are installed into the existing venv instead; deleting
+rem it fails anyway while the app is running from it.
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -c "import %CHK%" >nul 2>nul
+  ".venv\Scripts\python.exe" -c "import sys" >nul 2>nul
   if errorlevel 1 (
     echo Existing .venv is unusable on this PC - rebuilding it...
     rmdir /s /q ".venv"
@@ -32,6 +36,10 @@ if not exist ".venv\Scripts\python.exe" (
   "%PYEXE%" -m venv .venv
   if not exist ".venv\Scripts\python.exe" goto fail
   ".venv\Scripts\python.exe" -m pip install --upgrade pip
+)
+".venv\Scripts\python.exe" -c "import %CHK%" >nul 2>nul
+if errorlevel 1 (
+  echo Installing required packages from %REQ% ...
   ".venv\Scripts\python.exe" -m pip install -r "%REQ%"
 )
 ".venv\Scripts\python.exe" -c "import %CHK%"

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-call _setup_env.bat requirements-build.txt "PyInstaller, PySide6, hid"
+call "%~dp0_setup_env.bat" requirements-build.txt "PyInstaller, PySide6, hid"
 if errorlevel 1 (
   pause
   exit /b 1
