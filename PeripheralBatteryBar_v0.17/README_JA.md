@@ -5,6 +5,20 @@ Windows 11 のタスクバーに **Razer Basilisk V3 Pro** と **ATTACK SHARK R6
 
 ## 起動
 
+### exe で起動する(おすすめ)
+
+1. `build_exe.bat` をダブルクリックします。初回は `.venv` を作成し、必要なパッケージ(PySide6 / hidapi / PyInstaller)をインストールしてから exe を作成します(数分かかります)。
+2. `dist\PeripheralBatteryBar\PeripheralBatteryBar.exe` をダブルクリックすると起動します。
+
+- 一度作れば、以降は exe を起動するだけで使えます。Python やコンソールウィンドウは不要です。
+- exe は `dist\PeripheralBatteryBar\` フォルダ内の他のファイルと一緒に動きます。**exe だけを取り出さず、フォルダごと**置いておく・配布してください(フォルダ全体で約115MB)。
+- 起動しやすくするには、exe をスタートやタスクバーにピン留めするか、デスクトップにショートカットを作ってください。
+- 自動起動がオンの場合、exe を起動すると自動起動の登録先が exe に切り替わります。フォルダを移動したときは、移動先の exe を一度起動すれば登録も更新されます。
+- コードを変更したときは、`build_exe.bat` をもう一度実行すると exe も更新されます。アプリ(exe・Python 版とも)を起動したままでもビルドできます。
+- `dist\` と `build\` は `.gitignore` 済みなので、GitHub には含まれません。
+
+### Python で起動する
+
 `run.bat` を実行してください。初回は `.venv` を作成して必要なパッケージ(PySide6 / hidapi)をインストールします。
 
 | ファイル | 用途 |
@@ -16,7 +30,7 @@ Windows 11 のタスクバーに **Razer Basilisk V3 Pro** と **ATTACK SHARK R6
 | `collect_diagnostics.bat` | 不具合報告用の診断ファイルを作成 |
 | `build_exe.bat` | PyInstaller で `dist\PeripheralBatteryBar\` に exe を作成(フォルダごと配布) |
 
-同時に起動できるのは1つだけです。以前のバージョンが動いている場合は、右クリック →「終了」で先に終了してください。
+同時に起動できるのは1つだけです(exe 版と Python 版も同時には起動できません)。以前のバージョンが動いている場合は、右クリック →「終了」で先に終了してください。
 
 ## 使い方
 
