@@ -270,6 +270,13 @@ def window_screen_rect(hwnd: int) -> Rect | None:
     return _rect(hwnd)
 
 
+def native_window_exists(hwnd: int) -> bool:
+    """False once Windows has destroyed the HWND (e.g. with its parent)."""
+    if sys.platform != "win32" or not hwnd:
+        return True
+    return bool(user32.IsWindow(wintypes.HWND(int(hwnd))))
+
+
 def is_attached_to_taskbar(hwnd: int) -> bool:
     if sys.platform != "win32" or not hwnd:
         return False

@@ -14,6 +14,7 @@ from peripheral_battery.ui.win_taskbar import (
     force_above_taskbar,
     foreground_is_shell_flyout,
     get_taskbar_hwnd,
+    native_window_exists,
     position_attached_bar,
     taskbar_overlay_should_be_visible,
 )
@@ -143,6 +144,9 @@ class TaskbarBatteryBar(QWidget):
             return
         if not self.isVisible():
             return
+        if self._recreate_if_destroyed():
+            # show() in the recreation already attached and positioned it.
+            return
 
         hwnd = int(self.winId())
         attached = attach_to_taskbar(hwnd)
@@ -167,6 +171,31 @@ class TaskbarBatteryBar(QWidget):
             self._last_position = pos
         if force_restack:
             force_above_taskbar(hwnd)
+
+    def _recreate_if_destroyed(self) -> bool:
+        """Rebuild the native window after Explorer destroyed it.
+
+        The bar is a native child of Shell_TrayWnd, so when Explorer restarts
+        (which Windows 11 often does shortly after sign-in) Windows destroys
+        our HWND together with the old taskbar. Qt keeps the dead handle and
+        still reports the widget as visible, so re-attaching it can never
+        succeed: the app kept running with nothing on screen.
+        """
+        if not self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            return False
+        if native_window_exists(int(self.winId())):
+            return False
+        # The context menu's window may have been owned by the dead HWND too.
+        menu_created = self.context_menu.testAttribute(Qt.WidgetAttribute.WA_WState_Created)
+        if menu_created and not native_window_exists(int(self.context_menu.winId())):
+            self.context_menu.hide()
+            self.context_menu.destroy()
+        self.hide()
+        self.destroy()
+        self._last_position = None
+        self.attach_failures = 0
+        self.show()  # creates a new HWND; showEvent attaches it to the new taskbar
+        return True
 
     def keep_alive(self) -> bool:
         """Synchronize fullscreen visibility, position and Explorer stacking."""
