@@ -508,17 +508,18 @@ class AppController:
         self._update_capture()
 
         # Reassert floating UI after the bar so it remains visually above it.
+        # Order matters: each call moves that window to the front, so an open
+        # menu must come after the popup or the popup covers it again.
+        from peripheral_battery.ui.win_taskbar import force_above_taskbar
+
+        floating: list[QWidget] = []
         if self.popup.isVisible():
             self.place_popup()
+            floating.append(self.popup)
+        floating.extend(m for m in self.menus if m.isVisible())
+        for widget in floating:
             try:
-                from peripheral_battery.ui.win_taskbar import force_above_taskbar
-                force_above_taskbar(int(self.popup.winId()))
-            except Exception:
-                pass
-        elif self.bar.context_menu.isVisible():
-            try:
-                from peripheral_battery.ui.win_taskbar import force_above_taskbar
-                force_above_taskbar(int(self.bar.context_menu.winId()))
+                force_above_taskbar(int(widget.winId()))
             except Exception:
                 pass
 
