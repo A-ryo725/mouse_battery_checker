@@ -102,16 +102,6 @@ class BatteryPopup(QFrame):
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(4)
 
-        header = QHBoxLayout()
-        title = QLabel("PERIPHERAL BATTERY")
-        title.setObjectName("title")
-        header.addWidget(title)
-        header.addStretch(1)
-        self.refresh_button = QPushButton("更新")
-        self.refresh_button.clicked.connect(self.refresh_requested.emit)
-        header.addWidget(self.refresh_button)
-        layout.addLayout(header)
-
         self.rows_host = QVBoxLayout()
         self.rows_host.setSpacing(0)
         layout.addLayout(self.rows_host)
@@ -119,11 +109,11 @@ class BatteryPopup(QFrame):
         footer = QHBoxLayout()
         self.updated = QLabel("最終更新: --")
         self.updated.setObjectName("secondary")
-        diag = QPushButton("診断ログ")
-        diag.clicked.connect(self.diagnostics_requested.emit)
+        self.refresh_button = QPushButton("更新")
+        self.refresh_button.clicked.connect(self.refresh_requested.emit)
         footer.addWidget(self.updated)
         footer.addStretch(1)
-        footer.addWidget(diag)
+        footer.addWidget(self.refresh_button)
         layout.addLayout(footer)
 
         self.setStyleSheet("""
